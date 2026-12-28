@@ -42,6 +42,7 @@ This checklist is for a real UGREEN NAS with the target UGOS/Uliya release and t
 ## Release gate
 
 Do not enable real-household cleanup until:
+- path-resolution case P-01 and deterministic duplicate-planning case P-02 pass;
 - all safety-critical cases P-03 through P-07, R-01, R-02, L-01 and L-02 pass;
 - no unexpected create, move, overwrite, rename, delete, upload, or share operation occurs;
 - ledger read-back proves persistence and completeness; and
