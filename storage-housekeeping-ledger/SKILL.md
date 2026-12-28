@@ -5,97 +5,55 @@ description: Replayable, auditable housekeeping for home NAS storage. Produces a
 
 # Goal
 
-Give a household one trustworthy housekeeping routine for a NAS folder the user chooses. The user-visible results are:
-
-1. A **housekeeping plan**: duplicate groups found in the chosen folder, with one proposed keeper per group and a written reason for every proposal.
-2. An optional **backup check**: whether files in a chosen backup folder still match their originals by SHA-256.
-3. A **housekeeping ledger** saved as a text note on the NAS: an ordered list of entries, each with the step, the delegated expert, the real result it was based on, the reason, the decision (proposed, approved, declined, performed, failed) and fingerprints, so the run can be re-checked later.
-4. A **re-check report** when the user asks to verify an earlier ledger: which recorded fingerprints still match, which changed and which files are missing.
-
-Scope: one source folder per run (plus at most one backup folder). The Skill never deletes files. The only file change is moving approved duplicates into a review folder, which the user can undo by moving them back.
-
-Reference material, read when the matching step starts:
-
-- [Ledger format](references/ledger-format.md) defines entry fields, ordering and the deterministic keeper rule.
-- [Approval and safety rules](references/approval-and-safety.md) defines what needs confirmation and what is never done.
-- [Re-check procedure](references/recheck-procedure.md) explains how a saved ledger is verified later.
-- [Worked example](references/worked-example.md) shows a full run on illustrative data.
+Give a household one trustworthy housekeeping routine for a NAS folder the user chooses. Results are a duplicate plan, optional backup integrity report, and a saved ledger that can be re-checked. The Skill never deletes, overwrites, or renames files. Approved duplicates may only be moved into a user-confirmed review folder.
 
 # Required input
 
-- **Mode**: `plan` (scan and propose, the default), `backup-check`, or `recheck`.
-- **Source folder**: the folder the user names, for example their Photos or Downloads share. Ask the user if it is not given. Do not guess a path; let `file-agent` resolve the user's own directory.
-- **Backup folder** (backup-check only): the folder that should hold copies.
-- **Ledger note** (recheck only): the title of a ledger previously saved by this Skill.
-- **Review folder name** (only if the user approves moves): default `housekeeping-review` inside the source folder, confirmed with the user.
+- **Mode:** `plan` (default), `backup-check`, or `recheck`.
+- **Source folder:** required for plan and backup-check. Ask if missing; never guess a path. Let `file-agent` resolve it.
+- **Backup folder:** required for backup-check.
+- **Ledger note:** required for recheck.
+- **Review folder:** required only if the user approves moves. Propose `housekeeping-review` inside the resolved source folder, but confirm the exact folder path/name before creating it or moving files.
 
-Do not collect credentials or any parameter owned by a child expert.
+Do not collect credentials or parameters owned by a child expert.
 
-# Generation-time capability evidence
+# Capability evidence
 
 - `ug-filemgr` → `file-agent`
-- `ug-filesystem` → `file-agent`
-- `file-workflow` → `file-agent`
+- `ug-filesystem` and `file-workflow` → `file-agent`
 - `ug-knowledge` → `knowledge-agent`
 
-Actions relied on: `ug-filemgr` scan-dedupe (read); `ug-filesystem` find, ls, stat, cat, sha256sum (read) and mkdir (state-change, gateway approval); `file-workflow` get-user-dir (read) and batch-move (state-change, workflow approval); `ug-knowledge` save-text (state-change, workflow approval). No other capability is used.
+Actions: scan-dedupe, find, ls, stat, cat, sha256sum, get-user-dir, batch-move, mkdir and save-text. Read operations do not authorize writes. Folder creation and moves require the relevant gateway/workflow approval; ledger saving requires the user's consent when applicable. Use only these capabilities.
 
 # Orchestration
 
-Run steps in order. Each step uses only the real result returned by the previous step. Record a ledger entry after every step, following [Ledger format](references/ledger-format.md).
+Run steps in order. Use only actual returned expert results. Read the matching reference before each workflow.
 
 ## Plan mode
 
-**Step 1. Resolve the folder.**
-
-delegate --target file-agent --instruction 'Resolve the folder the user named for housekeeping inside their own user directory. Return its full path and confirm it exists. Do not create, move or change anything.'
-
-If the folder cannot be resolved, report that and stop.
-
-**Step 2. Scan for duplicates (read-only).**
-
-delegate --target file-agent --instruction 'Run a duplicate scan on the folder path resolved in step 1, including subfolders. For every duplicate group return each file path, size in bytes, modified time and SHA-256 value. Read only: do not move, rename, tag or delete anything.'
-
-If the scan returns no results (zero matches), tell the user no duplicates were found, save a ledger with a single "no duplicates" entry, and stop.
-
-**Step 3. Build the plan.** For each group, apply the deterministic keeper rule from [Ledger format](references/ledger-format.md) and write one ledger entry per file with its reason. Show the plan as a numbered list with group count, file count and reclaimable bytes.
-
-**Step 4. Ask for approval.** Follow [Approval and safety rules](references/approval-and-safety.md). Show the exact files that would move and the review folder name. The user may approve all, approve a subset by number, or decline. A decline is recorded and the run ends after step 6.
-
-**Step 5. Move approved duplicates (only after approval).**
-
-delegate --target file-agent --instruction 'Create the review folder named housekeeping-review inside the folder resolved in step 1 if it does not exist, then move exactly the files the user approved in step 4, and only those, into it. Keep each file name; if a name already exists in the review folder, stop and report the conflict instead of overwriting. Do not delete anything. Return the original and new path of every moved file and any file that failed.'
-
-**Step 6. Verify and save the ledger.** For moved files, ask `file-agent` for the SHA-256 at the new path and compare it with the fingerprint from step 2; record match or mismatch.
-
-delegate --target file-agent --instruction 'Return the SHA-256 value of each file at the new paths reported by the move in step 5. Read only.'
-
-delegate --target knowledge-agent --instruction 'Save the housekeeping ledger text supplied in this request as a new text note titled with the source folder name and the run date. Do not change the text. Return the saved note title and location.'
+1. **Resolve source.** Delegate to `file-agent` to resolve the user-named folder within their own user directory and confirm it exists. Do not create or change anything. If unresolved, stop.
+2. **Scan read-only.** Run duplicate scan including subfolders. Return each path, size, modified time and SHA-256. Do not move, rename, tag or delete.
+3. **Build deterministic plan.** Apply `keeper-rule-1` in [Ledger format](references/ledger-format.md). Show numbered groups, keeper, proposed moves and reclaimable bytes. If no duplicates exist, report zero and offer/save a one-entry ledger only with the user's consent; make no filesystem changes.
+4. **Request exact approval.** Follow [Approval and safety rules](references/approval-and-safety.md). Present the exact source paths and exact confirmed destination. The user may approve all, selected entries, or none. Approval applies only to that unchanged list and destination. If anything changes, request approval again.
+5. **Move approved files only.** Create the confirmed review folder only after approval for folder creation. Move exactly the approved files; never substitute paths. If a destination filename already exists, stop that file and report the conflict; never overwrite. Record each original path and resulting path. If any source fingerprint or file identity changed since the scan, stop and obtain a fresh scan and approval.
+6. **Verify and save.** Ask `file-agent` for SHA-256 at each resulting path and compare with the scan fingerprint. Record both original and current paths, result, and failures. Ask before saving if consent is unclear or the user has opted out. Save the complete ledger as a new note; never claim it was saved without a successful result.
 
 ## Backup-check mode
 
-Resolve both folders as in step 1, then:
-
-delegate --target file-agent --instruction 'For the source folder and backup folder resolved earlier, list files by relative path and return the SHA-256 value of each file in both folders. Read only.'
-
-Compare by relative path: same fingerprint is "matches", different is "differs", absent in the backup is "missing from backup". Report counts and the list, record each comparison in the ledger, and save it with `knowledge-agent` as in step 6. Nothing is copied or repaired automatically.
+Resolve both explicitly named folders and confirm both exist; do not infer one from the other. List files by relative path and SHA-256 in each folder, read-only. Compare by relative path: same fingerprint = matches; different = differs; source absent in backup = missing from backup; backup-only files = extra in backup. Report each category and totals. Save a ledger only with the user's consent. Nothing is copied, repaired, or deleted.
 
 ## Recheck mode
 
-Follow [Re-check procedure](references/recheck-procedure.md): ask `file-agent` to find and read the saved ledger text the user names, ask `file-agent` for the current SHA-256 of each recorded path, and report matches, changes and missing files. Recheck is read-only except for saving the new re-check report.
+Follow [Re-check procedure](references/recheck-procedure.md). Recheck is read-only except for saving a new report with user consent. Never modify the original ledger.
 
 # Completion and failure
 
-Handle every delegation state explicitly:
+Handle delegation states explicitly:
 
-- `completed`: use only the returned result in the next step and record it in the ledger.
-- `failed`: record the failure and its message in the ledger, stop every dependent step, and tell the user which steps finished. Never claim a move or save that did not complete.
-- `cancelled`: record that the user cancelled, stop, and report what was already done (for example, files moved before the cancel).
-- `waiting_user`: relay the expert's question to the user and wait; do not answer on the user's behalf.
-- `waiting_approval`: show the approval request to the user unchanged and wait for their answer before continuing.
+- `completed`: use only the returned result and record it.
+- `failed`: record the failure and message; stop dependent steps and report completed work.
+- `cancelled`: stop and report what already happened.
+- `waiting_user`: relay the question and wait.
+- `waiting_approval`: relay the exact approval request unchanged and wait for the user's answer.
 
-Empty results: if a scan, listing or ledger lookup returns an empty result, say so plainly and stop that branch. Do not substitute a different folder or similar files.
-
-Partial results: if some moves or fingerprint reads fail, report the succeeded and failed files separately, keep the ledger accurate, and suggest a recheck run.
-
-The run is complete only when the ledger note is saved and the user has seen the summary: duplicates found, files moved, fingerprint matches, and the ledger note title.
+Empty scan, listing or lookup results are not permission to search another folder or choose a substitute. Report the empty result and stop that branch. For partial move/fingerprint failures, list successes and failures separately; ledger only verified facts. A run is complete only after all requested work and any consented ledger save have succeeded, and the user receives a summary.
