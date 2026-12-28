@@ -32,7 +32,7 @@ The package is pure Markdown following the Uliya standard: SKILL.md plus four li
 
 ## 8. What is the current development status? Identify what was implemented already, not yet implemented, or is pending NAS validation if selected to be a Finalist.
 
-Implemented: complete Skill package with plan, backup-check and recheck modes, ledger format, keeper rule, approval rules and worked example. It passes the official uliya-skill-kit static checker with zero diagnostics. Pending NAS validation: real expert outputs, approval prompts, and ledger note saving and reading on device.
+Implemented: complete Skill package with plan, backup-check and recheck modes, ledger format, keeper rule, approval rules and worked example. The original submission reported a zero-diagnostic result from uliya-skill-kit; the checker/toolchain and invocation are not included here, so that historical result is not independently reproducible. Pending NAS validation: real expert outputs, approval prompts, file operations, and ledger note saving and reading on device. See docs/NAS-VALIDATION-CHECKLIST.md for the runtime acceptance plan.
 
 ## 9. What is your final validation plan? Name two core test cases and one edge case to validate if selected as a Finalist.
 
